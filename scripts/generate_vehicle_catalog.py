@@ -17,6 +17,17 @@ DOCS = ROOT / "docs"
 IMAGE_DIR = DOCS / "vehicle-images"
 OUTPUT = DOCS / "vehicles.md"
 
+CATEGORY_ORDER = (
+    ("Lokomotiven", "Dampfloks", "STEAM"),
+    ("Lokomotiven", "Elektroloks", "ELECTRIC"),
+    ("Lokomotiven", "Dieselloks", "DIESEL"),
+    ("Triebwagen und Triebzüge", "Dieseltriebwagen und -züge", "DMU"),
+    ("Triebwagen und Triebzüge", "Elektrotriebwagen und -züge", "EMU"),
+    ("Triebwagen und Triebzüge", "Akkutriebwagen", "ETA"),
+    ("Wagen", "Personenwagen", "PASSENGER"),
+    ("Wagen", "Güterwagen", "GOODS"),
+)
+
 
 def uncomment(text: str) -> str:
     return re.sub(r"//.*", "", text)
@@ -120,22 +131,32 @@ def main() -> None:
             power = re.search(r"\bpower\s*:\s*([\d.]+)\s*hp", item)
             rows.append((names[key], date.group(1) if date else "—", power.group(1) if power else "—", speed.group(1) if speed else "—", source))
 
-    rows.sort(key=lambda row: (row[0].casefold(), row[4].as_posix()))
+    rows.sort(key=lambda row: (row[4].parent.name, row[0].casefold(), row[4].as_posix()))
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
     lines = [
         "# Fahrzeugkatalog", "",
-        "Automatisch aus den NML-Quelldateien und `lang/english.lng` erzeugt. Eintrag pro benannter Zugvariante; `—` bedeutet, dass der Wert im Eintrag nicht direkt angegeben ist.", "",
+        "Automatisch aus den NML-Quelldateien und `lang/english.lng` erzeugt. Die Einträge sind nach Fahrzeugart gruppiert; `—` bedeutet, dass der Wert im NML-Eintrag nicht direkt angegeben ist.", "",
         f"{len(rows)} benannte Einträge.", "",
-        "| Zug / Variante | Baujahr im Spiel | Leistung (hp) | Geschwindigkeit (km/h) |", "|---|---:|---:|---:|",
     ]
-    for name, year, power, speed, source in rows:
-        sprite = sprite_for(source, templates, sprite_cache)
-        label = name.replace("|", "\\|")
-        if sprite:
-            label = f"![{label}]({sprite}) {label}"
-        lines.append(f"| {label} | {year} | {power} | {speed} |")
+    current_group = None
+    for parent, heading, folder in CATEGORY_ORDER:
+        category_rows = [row for row in rows if row[4].parent.name == folder]
+        if not category_rows:
+            continue
+        if parent != current_group:
+            lines.extend([f"## {parent}", ""])
+            current_group = parent
+        lines.extend([f"### {heading}", "", f"{len(category_rows)} Einträge.", "",
+                      "| Zug / Variante | Baujahr im Spiel | Leistung (hp) | Geschwindigkeit (km/h) |", "|---|---:|---:|---:|"])
+        for name, year, power, speed, source in category_rows:
+            sprite = sprite_for(source, templates, sprite_cache)
+            label = name.replace("|", "\\|")
+            if sprite:
+                label = f"![{label}]({sprite}) {label}"
+            lines.append(f"| {label} | {year} | {power} | {speed} |")
+        lines.append("")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    OUTPUT.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     print(f"Wrote {OUTPUT.relative_to(ROOT)} with {len(rows)} entries and {len(sprite_cache)} source sprites.")
 
 

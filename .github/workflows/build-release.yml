@@ -2,7 +2,7 @@ name: Build and release GETS
 
 on:
   push:
-    branches: [main, master, 'feat/**']
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
 
@@ -37,7 +37,6 @@ jobs:
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.value }}
-      is_beta: ${{ steps.version.outputs.is_beta }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -78,15 +77,7 @@ jobs:
         shell: bash
         run: |
           version="$(cat VERSION | tr -d '\r\n')"
-          is_beta=false
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/heads/feat/* ]]; then
-            branch="${GITHUB_REF_NAME//\//-}"
-            branch="$(printf '%s' "$branch" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^0-9a-z.-]+/-/g; s/^-+|-+$//g')"
-            version="${version}-beta.${branch}.${GITHUB_RUN_NUMBER}"
-            is_beta=true
-          fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
-          echo "is_beta=$is_beta" >> "$GITHUB_OUTPUT"
 
       - name: Build GRF
         env:
@@ -104,7 +95,7 @@ jobs:
   release:
     name: Publish release
     needs: [tests, build]
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feat/'))
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -124,17 +115,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GETS_RELEASE_VERSION: ${{ needs.build.outputs.version }}
-          GETS_IS_BETA: ${{ needs.build.outputs.is_beta }}
         run: |
           version="$GETS_RELEASE_VERSION"
           asset="build/gets${version}.grf"
           if gh release view "$version" >/dev/null 2>&1; then
             echo "Release $version already exists; skipping."
-          elif [[ "$GETS_IS_BETA" == "true" ]]; then
-            gh release create "$version" "$asset" \
-              --prerelease \
-              --title "GETS $version (Beta)" \
-              --generate-notes
           else
             gh release create "$version" "$asset" \
               --title "GETS $version" \
