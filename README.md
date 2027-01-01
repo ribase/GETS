@@ -11,6 +11,10 @@ of either German State or Privately owned railway companies.
 
 The trains in this grf are longer than standard and do not contain a Company-Colour Option. Multiple-Units are fixed length and try to resemble those consists found on german rails. 
 
+**Vehicle catalogue**
+
+An overview of the train variants with in-game introduction year, power, speed, and sprite previews is available in the [vehicle catalogue](docs/vehicles.md). Regenerate it after changing vehicle data with `python scripts/generate_vehicle_catalog.py`.
+
 **How to build from source?**
 
 The pre-compiled grf is only available via OpenTTD's online content downloader at the moment. Local build outputs are written to the ignored `build/` directory.
