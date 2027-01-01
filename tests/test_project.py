@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import build
 from build import build_fingerprint, read_version
 
 
@@ -40,14 +41,44 @@ class BuildFingerprintTests(unittest.TestCase):
             source.write_bytes(b"initial")
 
             with patch("build.ROOT", temp_root), patch("build.BUILD_INPUTS", ("input.dat",)):
-                original_fingerprint, file_states = build_fingerprint("0.8", {})
-                unchanged_fingerprint, unchanged_states = build_fingerprint("0.8", file_states)
+                original_fingerprint, file_states = build_fingerprint({})
+                unchanged_fingerprint, unchanged_states = build_fingerprint(file_states)
                 self.assertEqual(original_fingerprint, unchanged_fingerprint)
                 self.assertEqual(file_states, unchanged_states)
 
                 source.write_bytes(b"changed content")
-                changed_fingerprint, _ = build_fingerprint("0.8", unchanged_states)
+                changed_fingerprint, _ = build_fingerprint(unchanged_states)
                 self.assertNotEqual(original_fingerprint, changed_fingerprint)
+
+    def test_ci_build_cache_restores_versioned_output_without_compiling(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            build_dir = temp_root / "build"
+            build_dir.mkdir()
+            (temp_root / "VERSION").write_text("0.8\n", encoding="utf-8")
+            (build_dir / "GETS2.nml").write_text("compiled source", encoding="utf-8")
+            (build_dir / "GETS2.grf").write_bytes(b"cached grf")
+            (build_dir / "GETS2.build.json").write_text("{}", encoding="utf-8")
+
+            with (
+                patch("build.ROOT", temp_root),
+                patch("build.VERSION_FILE", temp_root / "VERSION"),
+                patch.dict(
+                    "os.environ",
+                    {
+                        "GETS_BUILD_CACHE_HIT": "true",
+                        "GETS_BUILD_VERSION": "0.8-beta.test.1",
+                    },
+                ),
+                patch(
+                    "build.build_fingerprint",
+                    side_effect=AssertionError("fingerprint should be skipped"),
+                ),
+                patch("build.subprocess.run", side_effect=AssertionError("compiler should be skipped")),
+            ):
+                self.assertEqual(build.main(), 0)
+
+            self.assertEqual((build_dir / "gets0.8-beta.test.1.grf").read_bytes(), b"cached grf")
 
 
 class DvtCoverageTests(unittest.TestCase):

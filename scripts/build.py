@@ -7,6 +7,7 @@ import importlib.metadata
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -22,13 +23,12 @@ BUILD_INPUTS = (
     "nml_patcher.py",
     "requirements.txt",
     "scripts/build.py",
-    "VERSION",
 )
 
 
-def build_fingerprint(version: str, previous_files: dict) -> tuple[str, dict]:
+def build_fingerprint(previous_files: dict) -> tuple[str, dict]:
     digest = hashlib.sha256()
-    for value in (version, sys.version, importlib.metadata.version("nml")):
+    for value in (sys.version, importlib.metadata.version("nml")):
         encoded = value.encode("utf-8")
         digest.update(len(encoded).to_bytes(8, "big"))
         digest.update(encoded)
@@ -92,8 +92,20 @@ def main() -> int:
     build_dir = ROOT / "build"
     build_dir.mkdir(exist_ok=True)
     nml_file = build_dir / "GETS2.nml"
+    compiled_grf = build_dir / "GETS2.grf"
     output = build_dir / f"gets{version}.grf"
-    state_file = build_dir / f"gets{version}.build.json"
+    state_file = build_dir / "GETS2.build.json"
+
+    if (
+        os.environ.get("GETS_BUILD_CACHE_HIT") == "true"
+        and nml_file.is_file()
+        and compiled_grf.is_file()
+        and state_file.is_file()
+    ):
+        shutil.copyfile(compiled_grf, output)
+        print(f"Reused cached GRF: {output.relative_to(ROOT)}")
+        return 0
+
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
         if not isinstance(state, dict):
@@ -105,11 +117,12 @@ def main() -> int:
         previous_files = {}
 
     fingerprint_started = time.perf_counter()
-    fingerprint, file_states = build_fingerprint(version, previous_files)
+    fingerprint, file_states = build_fingerprint(previous_files)
     print(f"Checked build inputs in {time.perf_counter() - fingerprint_started:.2f} s", flush=True)
 
-    if nml_file.is_file() and output.is_file() and state_file.is_file():
+    if nml_file.is_file() and compiled_grf.is_file() and state_file.is_file():
         if state.get("fingerprint") == fingerprint:
+            shutil.copyfile(compiled_grf, output)
             print(f"Build is up to date; skipping: {output.relative_to(ROOT)}")
             return 0
 
@@ -120,7 +133,7 @@ def main() -> int:
         ),
         (
             "NML compiler",
-            [sys.executable, "nmlc", "--verbosity=4", str(nml_file), "-o", str(output)],
+            [sys.executable, "nmlc", "--verbosity=4", str(nml_file), "-o", str(compiled_grf)],
         ),
     )
     for name, command in stages:
@@ -137,6 +150,7 @@ def main() -> int:
         encoding="utf-8",
     )
     temporary_state.replace(state_file)
+    shutil.copyfile(compiled_grf, output)
     print(f"Built {output.relative_to(ROOT)}")
     return 0
 
