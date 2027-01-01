@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,25 +26,56 @@ BUILD_INPUTS = (
 )
 
 
-def build_fingerprint(version: str) -> str:
+def build_fingerprint(version: str, previous_files: dict) -> tuple[str, dict]:
     digest = hashlib.sha256()
-    digest.update(version.encode("utf-8"))
-    digest.update(sys.version.encode("utf-8"))
-    digest.update(importlib.metadata.version("nml").encode("utf-8"))
+    for value in (version, sys.version, importlib.metadata.version("nml")):
+        encoded = value.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
 
     input_files = [ROOT / name for name in BUILD_INPUTS]
     input_files.extend((ROOT / "src").rglob("*.pnml"))
     input_files.extend(path for path in (ROOT / "gfx").rglob("*") if path.is_file())
     input_files.extend(path for path in (ROOT / "lang").rglob("*") if path.is_file())
 
-    for path in sorted(input_files):
+    file_states = {}
+    for path in sorted(set(input_files)):
         relative_path = path.relative_to(ROOT).as_posix()
-        digest.update(relative_path.encode("utf-8"))
-        with path.open("rb") as source:
-            for chunk in iter(lambda: source.read(1024 * 1024), b""):
-                digest.update(chunk)
+        stat = path.stat()
+        old_state = previous_files.get(relative_path, {})
+        if not isinstance(old_state, dict):
+            old_state = {}
+        old_hash = old_state.get("sha256")
+        try:
+            old_hash_bytes = bytes.fromhex(old_hash) if isinstance(old_hash, str) else b""
+        except ValueError:
+            old_hash_bytes = b""
+        if (
+            old_state.get("size") == stat.st_size
+            and old_state.get("mtime_ns") == stat.st_mtime_ns
+            and len(old_hash_bytes) == 32
+        ):
+            file_hash = old_hash
+            file_hash_bytes = old_hash_bytes
+        else:
+            file_digest = hashlib.sha256()
+            with path.open("rb") as source:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    file_digest.update(chunk)
+            file_hash = file_digest.hexdigest()
+            file_hash_bytes = file_digest.digest()
 
-    return digest.hexdigest()
+        file_states[relative_path] = {
+            "size": stat.st_size,
+            "mtime_ns": stat.st_mtime_ns,
+            "sha256": file_hash,
+        }
+        encoded_path = relative_path.encode("utf-8")
+        digest.update(len(encoded_path).to_bytes(8, "big"))
+        digest.update(encoded_path)
+        digest.update(file_hash_bytes)
+
+    return digest.hexdigest(), file_states
 
 
 def read_version() -> str:
@@ -62,31 +94,49 @@ def main() -> int:
     nml_file = build_dir / "GETS2.nml"
     output = build_dir / f"gets{version}.grf"
     state_file = build_dir / f"gets{version}.build.json"
-    fingerprint = build_fingerprint(version)
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, json.JSONDecodeError):
+        state = {}
+    previous_files = state.get("files", {})
+    if not isinstance(previous_files, dict):
+        previous_files = {}
+
+    fingerprint_started = time.perf_counter()
+    fingerprint, file_states = build_fingerprint(version, previous_files)
+    print(f"Checked build inputs in {time.perf_counter() - fingerprint_started:.2f} s", flush=True)
 
     if nml_file.is_file() and output.is_file() and state_file.is_file():
-        try:
-            state = json.loads(state_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            state = {}
         if state.get("fingerprint") == fingerprint:
             print(f"Build is up to date; skipping: {output.relative_to(ROOT)}")
             return 0
 
-    subprocess.run(
-        [sys.executable, "nml_patcher.py", "-f", "GETS2.pnml", "-o", str(nml_file)],
-        cwd=ROOT,
-        check=True,
+    stages = (
+        (
+            "NML patcher",
+            [sys.executable, "nml_patcher.py", "-f", "GETS2.pnml", "-o", str(nml_file)],
+        ),
+        (
+            "NML compiler",
+            [sys.executable, "nmlc", "--verbosity=4", str(nml_file), "-o", str(output)],
+        ),
     )
-    subprocess.run(
-        [sys.executable, "nmlc", str(nml_file), "-o", str(output)],
-        cwd=ROOT,
-        check=True,
-    )
-    state_file.write_text(
-        json.dumps({"fingerprint": fingerprint}, indent=2) + "\n",
+    for name, command in stages:
+        started = time.perf_counter()
+        print(f"Starting {name}...", flush=True)
+        try:
+            subprocess.run(command, cwd=ROOT, check=True)
+        finally:
+            print(f"{name} finished in {time.perf_counter() - started:.2f} s", flush=True)
+
+    temporary_state = state_file.with_suffix(state_file.suffix + ".tmp")
+    temporary_state.write_text(
+        json.dumps({"fingerprint": fingerprint, "files": file_states}, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
+    temporary_state.replace(state_file)
     print(f"Built {output.relative_to(ROOT)}")
     return 0
 

@@ -1,6 +1,7 @@
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from build import read_version
+from build import build_fingerprint, read_version
 
 
 class VersionTests(unittest.TestCase):
@@ -29,6 +30,24 @@ class VersionTests(unittest.TestCase):
             text=True,
         )
         self.assertTrue(result.stdout.startswith("0.9.0"), result.stdout)
+
+
+class BuildFingerprintTests(unittest.TestCase):
+    def test_fingerprint_reuses_unchanged_files_and_detects_changes(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            source = temp_root / "input.dat"
+            source.write_bytes(b"initial")
+
+            with patch("build.ROOT", temp_root), patch("build.BUILD_INPUTS", ("input.dat",)):
+                original_fingerprint, file_states = build_fingerprint("0.8", {})
+                unchanged_fingerprint, unchanged_states = build_fingerprint("0.8", file_states)
+                self.assertEqual(original_fingerprint, unchanged_fingerprint)
+                self.assertEqual(file_states, unchanged_states)
+
+                source.write_bytes(b"changed content")
+                changed_fingerprint, _ = build_fingerprint("0.8", unchanged_states)
+                self.assertNotEqual(original_fingerprint, changed_fingerprint)
 
 
 class DvtCoverageTests(unittest.TestCase):

@@ -16,7 +16,7 @@ The trains in this grf are longer than standard and do not contain a Company-Col
 The pre-compiled grf is only available via OpenTTD's online content downloader at the moment. Local build outputs are written to the ignored `build/` directory.
 This grf uses StarRaids NML-Patcher to build. To build from source, install Python 3.11 and the packages in `requirements.txt`, then run `python scripts/build.py`. The output filename is derived from `VERSION`. Repeated builds skip compilation when none of the NML, graphics, language, or build inputs have changed.
 
-Pull requests run the automated source checks only. On pushes and manual runs, the tests and GRF build run in parallel. A successful push to `main` or `master` publishes a GitHub release when the version in `VERSION` does not already have a release. Pushes to `feat/**` also build and publish a prerelease such as `0.8-beta.feat-example.42`; the branch name and workflow run number make each beta release unique. Bump `VERSION` to publish the next stable release; manual runs are also available through GitHub Actions.
+Pull requests run the automated source checks only. On pushes and manual runs, the GRF build starts only after the tests pass. A successful push to `main` or `master` publishes a GitHub release when the version in `VERSION` does not already have a release. Pushes to `feat/**` also build and publish a prerelease such as `0.8-beta.feat-example.42`; the branch name and workflow run number make each beta release unique. Bump `VERSION` to publish the next stable release; manual runs are also available through GitHub Actions.
 
 **Licensing and Thanks**
 

@@ -33,6 +33,7 @@ jobs:
   build:
     name: Build GRF
     if: github.event_name != 'pull_request'
+    needs: tests
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.value }}
