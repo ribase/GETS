@@ -68,7 +68,7 @@ class DvtCoverageTests(unittest.TestCase):
             "DOSTO_2GEN_DVT.pnml": 4,
             "IC2.pnml": 1,
             "X_Wagen_DVT.pnml": 7,
-            "NWAGEN_480.pnml": 6,
+            "NWagen_480.pnml": 6,
         }
         passenger = ROOT / "src" / "PASSENGER"
         for filename, count in expected.items():
