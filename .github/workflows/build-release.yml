@@ -69,8 +69,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .nmlcache
-          key: nmlcache-windows-${{ hashFiles('gfx/**') }}
-          restore-keys: nmlcache-windows-
+          key: nmlcache-windows-py311-${{ hashFiles('requirements.txt') }}-${{ hashFiles('gfx/**') }}
+          restore-keys: |
+            nmlcache-windows-py311-${{ hashFiles('requirements.txt') }}-
 
       - name: Read release version
         id: version
