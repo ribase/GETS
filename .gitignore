@@ -1,2 +1,7 @@
 # NML cache
 .nmlcache/
+build/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
